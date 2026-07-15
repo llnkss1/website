@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebCraft Lab — нейросеть онлайн</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #05060d;
+    --bg-2: #0a0c1a;
+    --violet: #8b5cf6;
+    --violet-soft: #a78bfa;
+    --cyan: #22d3ee;
+    --amber: #fbbf24;
+    --amber-soft: #ffd873;
+    --glass: rgba(255,255,255,0.045);
+    --glass-strong: rgba(255,255,255,0.07);
+    --glass-border: rgba(255,255,255,0.09);
+    --glass-border-strong: rgba(255,255,255,0.18);
+    --text: #f5f5f8;
+    --text-dim: #9aa0b8;
+    --text-faint: #666c85;
+    --font-display: 'Space Grotesk', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --font-body: 'Inter', sans-serif;
+  }
+
+  *{ box-sizing: border-box; }
+  html,body{ margin:0; padding:0; background:var(--bg); color:var(--text); font-family:var(--font-body); overflow-x:hidden; }
+  html.locked, html.locked body{ overflow:hidden; height:100%; overscroll-behavior:none; touch-action:none; }
+  a{ color:var(--cyan); }
+  ::selection{ background: var(--violet); color:#fff; }
+
+  :focus-visible{ outline:2px solid var(--cyan); outline-offset:3px; border-radius:4px; }
+
+  /* ===== background layers ===== */
+  #neuralCanvas{ position:fixed; inset:0; z-index:0; display:block; pointer-events:none; }
+
+  .orb{ position:fixed; border-radius:50%; filter: blur(120px); pointer-events:none; z-index:0; mix-blend-mode:screen; opacity:.32; }
+  .orb-violet{ width:560px; height:560px; top:-140px; left:-120px; background:var(--violet); }
+  .orb-cyan{ width:520px; height:520px; bottom:-160px; right:-100px; background:var(--cyan); }
+  .orb-amber{ width:360px; height:360px; top:38%; left:50%; transform:translate(-50%,-50%); background:var(--amber); opacity:.16; }
+
+  .grain{
+    position:fixed; inset:0; z-index:0; pointer-events:none; opacity:.05; mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ===== intro ===== */
+  #intro-screen{
+    position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
+    transition: opacity .8s ease, filter .8s ease, visibility .8s ease;
+  }
+  #intro-screen.hidden{ opacity:0; filter:blur(10px); visibility:hidden; pointer-events:none; }
+
+  .intro-card{
+    position:relative;
+    display:flex; flex-direction:column; align-items:center; gap:26px;
+    padding: 56px 60px 44px;
+    border-radius:28px;
+    background: var(--glass);
+    border:1px solid var(--glass-border);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    box-shadow: 0 40px 100px rgba(0,0,0,.45);
+    max-width: calc(100vw - 32px);
+  }
+  @media (max-width:420px){
+    .intro-card{ padding: 40px 24px 32px; gap:20px; }
+  }
+
+  .status-line{
+    display:flex; align-items:center; gap:8px;
+    font-family:var(--font-mono); font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-faint);
+  }
+  .status-dot{ width:7px; height:7px; border-radius:50%; background:var(--text-faint); transition: background .4s ease, box-shadow .4s ease; }
+  .rig.powered ~ .status-line .status-dot,
+  .status-line.on .status-dot{ background:var(--amber); box-shadow:0 0 10px var(--amber); }
+
+  .rig{ position:relative; display:flex; flex-direction:column; align-items:center; }
+
+  .wire{ stroke: var(--glass-border-strong); stroke-width:2; fill:none; transition: stroke .4s ease; }
+  .rig.powered .wire{ stroke: var(--amber-soft); }
+
+  .wire-flow{ stroke:var(--amber); stroke-width:2; fill:none; stroke-dasharray:6 10; opacity:0; transition:opacity .4s ease; }
+  .rig.powered .wire-flow{ opacity:1; animation: flow .55s linear infinite; }
+  @keyframes flow{ to{ stroke-dashoffset:-16; } }
+
+  .bulb-glass{ fill:rgba(255,255,255,0.04); stroke:var(--text-faint); stroke-width:2; transition: fill .5s ease, stroke .5s ease, filter .5s ease; }
+  .filament{ stroke:var(--text-faint); stroke-width:1.6; fill:none; transition:stroke .5s ease; }
+  .rig.powered .bulb-glass{
+    fill: rgba(255,207,107,.24); stroke:var(--amber);
+    filter: drop-shadow(0 0 18px rgba(251,191,36,.85)) drop-shadow(0 0 50px rgba(251,191,36,.5));
+  }
+  .rig.powered .filament{ stroke:var(--amber); }
+
+  .fan-btn{ background:none; border:none; padding:0; cursor:pointer; border-radius:50%; line-height:0; transition: transform .2s ease; touch-action:manipulation; -webkit-tap-highlight-color:transparent; position:relative; z-index:1; }
+  .fan-btn:hover:not(:disabled){ transform: scale(1.035); }
+  .fan-btn:active:not(:disabled){ transform: scale(0.97); }
+  .fan-btn:disabled{ cursor:default; }
+
+  .fan-ring{ fill: rgba(255,255,255,0.025); stroke: var(--glass-border-strong); stroke-width:2; transition: stroke .4s ease, filter .4s ease; }
+  .rig.powered .fan-ring{ stroke: var(--violet-soft); filter: drop-shadow(0 0 18px rgba(139,92,246,.45)); }
+
+  .fan-hub{ fill: var(--text-faint); transition: fill .4s ease; }
+  .rig.powered .fan-hub{ fill: var(--amber); }
+
+  .intro-hint{ font-family:var(--font-mono); font-size:12px; color:var(--text-dim); max-width:260px; text-align:center; min-height:16px; }
+
+  @media (prefers-reduced-motion: reduce){ .wire-flow{ animation:none !important; } }
+
+  /* ===== main content ===== */
+  #main-content{
+    position:relative; z-index:1; max-width:960px; margin:0 auto; padding:72px 24px 110px;
+    opacity:0; filter:blur(6px); transform:translateY(14px);
+    transition: opacity .9s ease, filter .9s ease, transform .9s ease;
+  }
+  #main-content.visible{ opacity:1; filter:blur(0); transform:translateY(0); }
+
+  header.site-head{
+    display:flex; align-items:center; justify-content:space-between; margin-bottom:64px;
+    padding-bottom:18px; border-bottom:1px solid var(--glass-border);
+  }
+  .brand{ display:flex; align-items:center; gap:10px; font-family:var(--font-display); font-weight:600; font-size:18px; }
+  .brand-mark{ color:var(--amber); }
+
+  .hero{ margin-bottom:80px; display:grid; grid-template-columns: 1.3fr 1fr; gap:40px; align-items:center; }
+  @media (max-width:760px){ .hero{ grid-template-columns:1fr; } }
+
+  .eyebrow{ font-family:var(--font-mono); font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--cyan); margin-bottom:16px; }
+  h1{ font-family:var(--font-display); font-size:clamp(34px,5vw,54px); line-height:1.08; margin:0 0 20px; }
+  .grad-text{
+    background: linear-gradient(100deg, var(--violet-soft), var(--cyan) 55%, var(--amber-soft));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .hero p{ font-size:17px; line-height:1.65; color:var(--text-dim); max-width:52ch; }
+
+  .hero-graph{ display:flex; align-items:center; justify-content:center; }
+
+  section{ margin-bottom:76px; }
+  h2{ font-family:var(--font-display); font-size:24px; margin:0 0 30px; display:flex; align-items:baseline; gap:10px; }
+  h2 small{ font-family:var(--font-mono); font-size:13px; color:var(--text-faint); font-weight:400; }
+
+  .stack-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  @media (max-width:720px){ .stack-grid{ grid-template-columns:1fr; } }
+
+  .stack-card{
+    position:relative; background:var(--glass); border:1px solid var(--glass-border); border-radius:16px;
+    padding:24px 22px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    overflow:hidden; transition: transform .3s ease, border-color .3s ease, box-shadow .3s ease;
+  }
+  .stack-card::before{
+    content:""; position:absolute; top:0; left:0; right:0; height:3px;
+    background: var(--accent, var(--cyan));
+  }
+  .stack-card:hover{ transform: translateY(-4px); border-color: var(--glass-border-strong); box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+  .stack-card.html{ --accent: var(--amber); }
+  .stack-card.css{ --accent: var(--cyan); }
+  .stack-card.js{ --accent: var(--violet-soft); }
+
+  .stack-tag{ display:inline-block; font-family:var(--font-mono); font-size:13px; color:var(--bg); background:var(--accent,var(--cyan)); padding:3px 9px; border-radius:5px; margin-bottom:14px; }
+  .stack-card h3{ font-family:var(--font-display); font-size:17px; margin:0 0 8px; }
+  .stack-card p{ font-size:14px; line-height:1.55; color:var(--text-dim); margin:0; }
+
+  .roadmap{ position:relative; list-style:none; margin:0; padding-left:34px; }
+  .roadmap::before{ content:""; position:absolute; left:10px; top:6px; bottom:6px; width:1px; background: linear-gradient(var(--violet-soft), var(--cyan), var(--amber-soft)); opacity:.4; }
+  .roadmap li{ position:relative; padding:0 0 34px 8px; }
+  .roadmap li:last-child{ padding-bottom:0; }
+  .roadmap .num{
+    position:absolute; left:-34px; top:0; width:22px; height:22px; border-radius:50%;
+    background: var(--bg-2); border:2px solid var(--accent,var(--cyan)); color:var(--accent,var(--cyan));
+    font-family:var(--font-mono); font-size:11px; display:flex; align-items:center; justify-content:center;
+    box-shadow: 0 0 12px color-mix(in srgb, var(--accent,var(--cyan)) 60%, transparent);
+  }
+  .roadmap li:nth-child(1) .num{ --accent: var(--amber); }
+  .roadmap li:nth-child(2) .num{ --accent: var(--cyan); }
+  .roadmap li:nth-child(3) .num{ --accent: var(--violet-soft); }
+  .roadmap li:nth-child(4) .num{ --accent: var(--amber-soft); }
+  .roadmap h3{ font-family:var(--font-display); font-size:16px; margin:0 0 6px; }
+  .roadmap p{ font-size:14px; color:var(--text-dim); line-height:1.55; margin:0; max-width:58ch; }
+
+  .chips{ display:flex; flex-wrap:wrap; gap:10px; }
+  .chip{
+    font-family:var(--font-mono); font-size:13px; padding:9px 15px; border:1px solid var(--glass-border);
+    border-radius:999px; color:var(--text-dim); background:var(--glass); backdrop-filter: blur(10px);
+    transition: border-color .25s ease, color .25s ease;
+  }
+  .chip:hover{ border-color: var(--glass-border-strong); color:var(--text); }
+  .chip strong{ color:var(--text); font-weight:500; }
+
+  .ai-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
+  @media (max-width:760px){ .ai-grid{ grid-template-columns:repeat(2,1fr); } }
+  @media (max-width:420px){ .ai-grid{ grid-template-columns:1fr; } }
+
+  .ai-card{
+    position:relative; display:flex; flex-direction:column; gap:10px;
+    background:var(--glass); border:1px solid var(--glass-border); border-radius:16px;
+    padding:20px 18px; text-decoration:none; color:var(--text);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    transition: transform .3s ease, border-color .3s ease, box-shadow .3s ease;
+  }
+  .ai-card:hover{ transform: translateY(-4px); border-color: var(--dot,var(--cyan)); box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+  .ai-dot{ width:10px; height:10px; border-radius:50%; background:var(--dot,var(--cyan)); box-shadow:0 0 10px var(--dot,var(--cyan)); }
+  .ai-card strong{ font-family:var(--font-display); font-size:15px; }
+  .ai-card span{ font-size:12.5px; color:var(--text-dim); line-height:1.4; }
+  .ai-card.chatgpt{ --dot:#19c37d; }
+  .ai-card.gemini{ --dot:#4285f4; }
+  .ai-card.claude{ --dot:#da7756; }
+  .ai-card.deepseek{ --dot:#4d6bfe; }
+
+  footer{ border-top:1px solid var(--glass-border); padding-top:24px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  footer p{ font-size:13px; color:var(--text-faint); margin:0; max-width:48ch; }
+  .relight-btn{
+    font-family:var(--font-mono); font-size:12px; background:var(--glass); border:1px solid var(--glass-border);
+    color:var(--text-dim); padding:9px 16px; border-radius:999px; cursor:pointer;
+    transition: border-color .2s ease, color .2s ease; backdrop-filter: blur(10px);
+  }
+  .relight-btn:hover{ border-color: var(--amber-soft); color:var(--amber-soft); }
+</style>
+</head>
+<body>
+
+<canvas id="neuralCanvas"></canvas>
+<div class="orb orb-violet"></div>
+<div class="orb orb-cyan"></div>
+<div class="orb orb-amber"></div>
+<div class="grain"></div>
+
+<!-- ===================== INTRO ===================== -->
+<div id="intro-screen">
+  <div class="intro-card">
+    <div class="status-line" id="statusLine"><span class="status-dot"></span><span id="statusText">нейросеть: спит</span></div>
+
+    <div class="rig" id="rig">
+      <svg width="90" height="110" viewBox="0 0 90 110" aria-hidden="true">
+        <path class="wire" d="M45 108 L45 78" />
+        <path class="wire-flow" d="M45 108 L45 78" />
+        <circle class="bulb-glass" cx="45" cy="46" r="32" />
+        <path class="filament" d="M32 40 Q45 20 58 40 M32 40 Q45 60 58 40" />
+        <path class="wire" d="M35 74 L55 74" stroke-linecap="round"/>
+      </svg>
+
+      <button class="fan-btn" id="fanBtn" type="button" aria-pressed="false"
+        aria-label="Нажми, чтобы включить вентилятор и запустить сайт">
+        <svg width="180" height="180" viewBox="0 0 180 180">
+          <defs>
+            <linearGradient id="bladeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#8b5cf6"/>
+              <stop offset="100%" stop-color="#22d3ee"/>
+            </linearGradient>
+          </defs>
+          <circle class="fan-ring" cx="90" cy="90" r="86" />
+          <g class="fan-blades" id="fanBlades">
+            <path class="fan-blade" fill="url(#bladeGrad)" d="M90 90 C90 50 70 28 90 20 C110 28 100 55 90 90 Z"/>
+            <path class="fan-blade" fill="url(#bladeGrad)" d="M90 90 C130 90 152 70 160 90 C152 110 125 100 90 90 Z"/>
+            <path class="fan-blade" fill="url(#bladeGrad)" d="M90 90 C90 130 110 152 90 160 C70 152 80 125 90 90 Z"/>
+            <path class="fan-blade" fill="url(#bladeGrad)" d="M90 90 C50 90 28 110 20 90 C28 70 55 80 90 90 Z"/>
+          </g>
+          <circle class="fan-hub" cx="90" cy="90" r="12" />
+        </svg>
+      </button>
+
+      <p class="intro-hint" id="introHint">Нажми на вентилятор, чтобы разбудить нейросеть</p>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== MAIN ===================== -->
+<main id="main-content" aria-hidden="true">
+
+  <header class="site-head">
+    <div class="brand"><span class="brand-mark">⚡</span> WebCraft Lab</div>
+    <div class="status-line on"><span class="status-dot"></span><span>нейросеть: онлайн</span></div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">Гайд для новичка · 2026</p>
+      <h1>Ты и <span class="grad-text">нейросети</span> уже на одной волне.<br>Осталось подключить веб-код</h1>
+      <p>Тебе 16 — отличный момент, чтобы начать. Веб-разработка строится всего на трёх инструментах, а нейросеть рядом всегда поможет разобраться, если что-то не получается с первого раза.</p>
+    </div>
+    <div class="hero-graph" id="heroGraph"></div>
+  </section>
+
+  <section>
+    <h2>Три инструмента <small>из них сделан любой сайт</small></h2>
+    <div class="stack-grid">
+      <div class="stack-card html">
+        <span class="stack-tag">&lt;html&gt;</span>
+        <h3>Каркас</h3>
+        <p>HTML — скелет страницы. Заголовки, кнопки, картинки, текст — всё описывается тегами, как в этом самом файле.</p>
+      </div>
+      <div class="stack-card css">
+        <span class="stack-tag">{ css }</span>
+        <h3>Стиль</h3>
+        <p>CSS отвечает за внешний вид: цвета, шрифты, стекло, свечение. Именно CSS сделал этот сайт таким.</p>
+      </div>
+      <div class="stack-card js">
+        <span class="stack-tag">js()</span>
+        <h3>Логика</h3>
+        <p>JavaScript добавляет поведение — реакцию на клики и анимацию нейросети на фоне, которую ты только что видел.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>С чего начать <small>план на первые недели</small></h2>
+    <ol class="roadmap">
+      <li><span class="num">1</span><h3>Выучи структуру HTML</h3><p>Разберись с тегами, атрибутами и вложенностью. Собери простую страницу «о себе».</p></li>
+      <li><span class="num">2</span><h3>Оформи её через CSS</h3><p>Поменяй цвета, шрифты, расположи блоки через flexbox или grid.</p></li>
+      <li><span class="num">3</span><h3>Оживи страницу через JavaScript</h3><p>Добавь реакцию на клик — например, кнопку, запускающую анимацию, как вентилятор выше.</p></li>
+      <li><span class="num">4</span><h3>Собирай маленькие проекты</h3><p>Калькулятор, список задач, простая игра — практика закрепляет знания в разы быстрее теории.</p></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Инструменты, которые пригодятся</h2>
+    <div class="chips">
+      <span class="chip"><strong>VS Code</strong> — редактор кода, бесплатный</span>
+      <span class="chip"><strong>DevTools</strong> — встроен в браузер (F12)</span>
+      <span class="chip"><strong>MDN Web Docs</strong> — лучший справочник</span>
+      <span class="chip"><strong>freeCodeCamp</strong> — бесплатные курсы с практикой</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Нейросети в помощь <small>если что-то не получается — спроси</small></h2>
+    <div class="ai-grid">
+      <a class="ai-card chatgpt" href="https://chatgpt.com" target="_blank" rel="noopener">
+        <span class="ai-dot"></span>
+        <strong>ChatGPT</strong>
+        <span>Объяснит ошибку и подскажет код</span>
+      </a>
+      <a class="ai-card gemini" href="https://gemini.google.com" target="_blank" rel="noopener">
+        <span class="ai-dot"></span>
+        <strong>Gemini</strong>
+        <span>Хорош в поиске и объяснениях</span>
+      </a>
+      <a class="ai-card claude" href="https://claude.ai" target="_blank" rel="noopener">
+        <span class="ai-dot"></span>
+        <strong>Claude</strong>
+        <span>Отлично пишет и разбирает код</span>
+      </a>
+      <a class="ai-card deepseek" href="https://www.deepseek.com" target="_blank" rel="noopener">
+        <span class="ai-dot"></span>
+        <strong>DeepSeek</strong>
+        <span>Бесплатная альтернатива для практики</span>
+      </a>
+    </div>
+  </section>
+
+  <footer>
+    <p>Этот файл — тоже учебный пример: открой его в редакторе и посмотри, как устроены вентилятор, лампочка и нейросеть на фоне.</p>
+    <button class="relight-btn" id="relightBtn" type="button">⏻ выключить свет</button>
+  </footer>
+
+</main>
+
+<script>
+(function(){
+  /* ============ neural network background ============ */
+  var canvas = document.getElementById('neuralCanvas');
+  var ctx = canvas.getContext('2d');
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var DPR = Math.min(window.devicePixelRatio || 1, 2);
+  var W, H, nodes = [], pulses = [];
+
+  function resize(){
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    var count = Math.min(58, Math.max(24, Math.floor((W*H)/26000)));
+    nodes = [];
+    for (var i=0;i<count;i++){
+      nodes.push({
+        x: Math.random()*W, y: Math.random()*H,
+        vx: (Math.random()-0.5)*0.18, vy: (Math.random()-0.5)*0.18,
+        r: 1.4 + Math.random()*1.4
+      });
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  var maxDist = 150;
+  var lastFire = 0;
+
+  function spawnPulse(x,y){
+    pulses.push({ x:x, y:y, t:0, dur: 1400, maxR: 260 });
+  }
+  window.__triggerNeuralBurst = function(x,y){
+    for (var i=0;i<5;i++){
+      setTimeout(function(){ spawnPulse(x,y); }, i*140);
+    }
+  };
+
+  function drawFrame(dt, now){
+    ctx.clearRect(0,0,W,H);
+
+    if (!reduceMotion){
+      for (var i=0;i<nodes.length;i++){
+        var n = nodes[i];
+        n.x += n.vx*dt; n.y += n.vy*dt;
+        if (n.x < -20) n.x = W+20; if (n.x > W+20) n.x = -20;
+        if (n.y < -20) n.y = H+20; if (n.y > H+20) n.y = -20;
+      }
+      if (now - lastFire > 1800){
+        lastFire = now;
+        var rn = nodes[Math.floor(Math.random()*nodes.length)];
+        if (rn) spawnPulse(rn.x, rn.y);
+      }
+    }
+
+    ctx.lineWidth = 1;
+    for (var a=0; a<nodes.length; a++){
+      for (var b=a+1; b<nodes.length; b++){
+        var dx = nodes[a].x-nodes[b].x, dy = nodes[a].y-nodes[b].y;
+        var d = Math.sqrt(dx*dx+dy*dy);
+        if (d < maxDist){
+          var op = (1 - d/maxDist) * 0.16;
+          ctx.strokeStyle = 'rgba(140,160,255,' + op + ')';
+          ctx.beginPath();
+          ctx.moveTo(nodes[a].x, nodes[a].y);
+          ctx.lineTo(nodes[b].x, nodes[b].y);
+          ctx.stroke();
+        }
+      }
+    }
+
+    for (var j=0;j<nodes.length;j++){
+      var nd = nodes[j];
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(180,190,255,0.45)';
+      ctx.arc(nd.x, nd.y, nd.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    for (var p=pulses.length-1; p>=0; p--){
+      var pu = pulses[p];
+      pu.t += dt;
+      var progress = pu.t / pu.dur;
+      if (progress >= 1){ pulses.splice(p,1); continue; }
+      var radius = pu.maxR * progress;
+      var alpha = (1-progress) * 0.55;
+      var grad = ctx.createRadialGradient(pu.x,pu.y,0,pu.x,pu.y,radius);
+      grad.addColorStop(0, 'rgba(251,191,36,' + (alpha*0.5) + ')');
+      grad.addColorStop(0.6, 'rgba(139,92,246,' + (alpha*0.35) + ')');
+      grad.addColorStop(1, 'rgba(34,211,238,0)');
+      ctx.beginPath();
+      ctx.fillStyle = grad;
+      ctx.arc(pu.x, pu.y, radius, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  var lastTs = null;
+  function loop(ts){
+    if (lastTs === null) lastTs = ts;
+    var dt = ts - lastTs; lastTs = ts;
+    drawFrame(dt, ts);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  /* ============ hero mini graph: You + HTML/CSS/JS ============ */
+  var heroGraph = document.getElementById('heroGraph');
+  if (heroGraph){
+    heroGraph.innerHTML =
+      '<svg width="240" height="220" viewBox="0 0 240 220" aria-hidden="true">' +
+        '<g stroke="rgba(255,255,255,0.18)" stroke-width="1.5">' +
+          '<line x1="120" y1="110" x2="120" y2="30"/>' +
+          '<line x1="120" y1="110" x2="40" y2="165"/>' +
+          '<line x1="120" y1="110" x2="200" y2="165"/>' +
+        '</g>' +
+        '<circle cx="120" cy="110" r="22" fill="rgba(255,255,255,0.06)" stroke="#f5f5f8" stroke-width="1.5"/>' +
+        '<text x="120" y="115" text-anchor="middle" font-family="JetBrains Mono" font-size="11" fill="#f5f5f8">ты</text>' +
+        '<circle cx="120" cy="30" r="20" fill="rgba(251,191,36,0.14)" stroke="#fbbf24" stroke-width="1.5"/>' +
+        '<text x="120" y="35" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#ffd873">html</text>' +
+        '<circle cx="40" cy="165" r="20" fill="rgba(34,211,238,0.14)" stroke="#22d3ee" stroke-width="1.5"/>' +
+        '<text x="40" y="170" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#22d3ee">css</text>' +
+        '<circle cx="200" cy="165" r="20" fill="rgba(139,92,246,0.14)" stroke="#a78bfa" stroke-width="1.5"/>' +
+        '<text x="200" y="170" text-anchor="middle" font-family="JetBrains Mono" font-size="10" fill="#a78bfa">js</text>' +
+      '</svg>';
+  }
+
+  /* ============ fan power-on (fixed: frame-rate independent) ============ */
+  var fanBtn = document.getElementById('fanBtn');
+  var fanBlades = document.getElementById('fanBlades');
+  var rig = document.getElementById('rig');
+  var introScreen = document.getElementById('intro-screen');
+  var mainContent = document.getElementById('main-content');
+  var introHint = document.getElementById('introHint');
+  var statusText = document.getElementById('statusText');
+  var relightBtn = document.getElementById('relightBtn');
+
+  document.documentElement.classList.add('locked');
+
+  var angle = 0;
+  var angularVel = 0;          // degrees per second
+  var targetVel = 640;         // degrees per second at full spin
+  var rampTime = reduceMotion ? 200 : 1100; // ms to reach target speed
+  var spinStart = null;
+  var spinning = false;
+  var rafId = null;
+  var lastSpinTs = null;
+
+  function easeOutCubic(t){ return 1 - Math.pow(1-t, 3); }
+
+  function spinLoop(ts){
+    if (lastSpinTs === null) lastSpinTs = ts;
+    var dt = (ts - lastSpinTs) / 1000; // seconds
+    lastSpinTs = ts;
+    if (spinStart === null) spinStart = ts;
+
+    var elapsed = ts - spinStart;
+    var rampProgress = Math.min(elapsed / rampTime, 1);
+    angularVel = targetVel * easeOutCubic(rampProgress);
+
+    angle = (angle + angularVel * dt) % 360;
+    fanBlades.setAttribute('transform', 'rotate(' + angle.toFixed(2) + ' 90 90)');
+
+    rafId = requestAnimationFrame(spinLoop);
+  }
+
+  function powerOn(){
+    if (spinning) return;
+    spinning = true;
+    fanBtn.setAttribute('aria-pressed', 'true');
+    fanBtn.disabled = true;
+    introHint.textContent = 'Запуск...';
+
+    lastSpinTs = null; spinStart = null;
+    rafId = requestAnimationFrame(spinLoop);
+
+    setTimeout(function(){
+      rig.classList.add('powered');
+      introHint.textContent = 'Нейросеть проснулась!';
+      statusText.textContent = 'нейросеть: включается';
+      var rect = fanBtn.getBoundingClientRect();
+      window.__triggerNeuralBurst(rect.left + rect.width/2, rect.top + rect.height/2);
+    }, rampTime);
+
+    var revealDelay = rampTime + (reduceMotion ? 150 : 900);
+
+    setTimeout(function(){
+      cancelAnimationFrame(rafId);
+      introScreen.classList.add('hidden');
+      mainContent.removeAttribute('aria-hidden');
+      mainContent.classList.add('visible');
+      document.documentElement.classList.remove('locked');
+    }, revealDelay);
+  }
+
+  fanBtn.addEventListener('click', powerOn);
+  fanBtn.addEventListener('keydown', function(e){
+    if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); powerOn(); }
+  });
+
+  relightBtn.addEventListener('click', function(){
+    mainContent.classList.remove('visible');
+    mainContent.setAttribute('aria-hidden', 'true');
+    introScreen.classList.remove('hidden');
+    document.documentElement.classList.add('locked');
+    rig.classList.remove('powered');
+    fanBtn.disabled = false;
+    fanBtn.setAttribute('aria-pressed', 'false');
+    introHint.textContent = 'Нажми на вентилятор, чтобы разбудить нейросеть';
+    statusText.textContent = 'нейросеть: спит';
+    angle = 0; angularVel = 0; spinning = false; spinStart = null; lastSpinTs = null;
+    fanBlades.setAttribute('transform', 'rotate(0 90 90)');
+  });
+})();
+</script>
+
+</body>
+</html>
